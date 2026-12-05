@@ -1,4 +1,4 @@
-# Build notes: Steps 01–05
+# Build notes: Steps 01–06
 
 What was built, why each decision was made, and the questions it answers.
 Every number here comes from a real run of the notebooks.
@@ -171,6 +171,44 @@ loyalty                      # catalog: one per project
 
 ---
 
+## Step 06 · Gold
+
+**Goal:** one row per real person, plus KPIs and offer inputs the business can use directly.
+
+**What was built** (`notebooks/05_gold`)
+
+| Table | Rows | One row is |
+|---|---|---|
+| `loyalty.gold.customer_360` | 106 | one real person |
+| `loyalty.gold.kpi_tier_summary` | 4 | one tier |
+| `loyalty.gold.kpi_monthly_revenue` | 2 | one booking month |
+| `loyalty.gold.customer_features` | 106 | one customer, with an offer hint |
+
+**How it works**
+- Every booking and miles row is joined to `identity_map`, so a re-registered ID's activity rolls up to the golden customer. Example: M000050 (Piotr) has 2 linked IDs, 7 confirmed bookings, €4,419.68 spend, 10,097 miles, favourite destination KRK, most searched KHI.
+- Profile = the **current** SCD2 version of the golden member.
+- `most_frequent()` finds favourite and most-searched destinations, with ties broken alphabetically so results are stable.
+- **Left joins** keep customers with no bookings or web activity, and `coalesce` turns their missing counts into 0. An inner join would have dropped 7 customers.
+- "Today" is fixed (`AS_OF = 2026-12-03`), so 30-day windows are reproducible.
+
+**Checks**
+- 0 bookings, miles rows or web events without a customer (asserted).
+- 106 rows = 106 real people, 0 duplicates (asserted).
+- Monthly revenue shows the late booking in its real month: November has 1 booking (€372.91), December 356 (€238,254.65).
+- Total miles balance across tiers = 974,530, the same as the per-customer sum.
+
+**Offer hints** (rules checked in order, the first match wins)
+| Rule | Customers |
+|---|---|
+| Negative miles balance → review | 2 |
+| No confirmed flight → welcome offer | 7 |
+| Most searched destination ≠ favourite → route offer | 84 |
+| Otherwise → thank-you offer | 13 |
+
+**Finding:** 2 customers redeemed more miles than they earned. In production that points to missing history or a source bug, so gold flags it rather than hiding it.
+
+---
+
 ## Interview questions these steps answer
 
 | Question | Short answer |
@@ -189,3 +227,7 @@ loyalty                      # catalog: one per project
 | How does SCD2 MERGE work? | Staged union: one copy closes the current row, a NULL-keyed copy inserts the new version. |
 | How do you resolve identities? | Deterministic rules first (same cleaned email), oldest ID as the golden ID; fuzzy rules later with confidence scores. |
 | What is a join fan-out? | Duplicate keys on one side multiply rows. Deduplicate the lookup side and assert the row count. |
+| Why left joins in a customer 360? | Customers without activity must stay; coalesce turns missing counts into 0. |
+| How do you guarantee one row per customer? | Aggregate everything by `golden_customer_id` first, then assert row count = distinct customers. |
+| Why fix "today" in a pipeline? | Time windows become reproducible and testable. |
+| What did the data reveal? | Negative miles balances: flagged for review, not hidden. |

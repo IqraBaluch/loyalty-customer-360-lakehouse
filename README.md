@@ -8,7 +8,7 @@
   <img src="https://img.shields.io/badge/Engine-PySpark-e0913a?logo=apachespark&logoColor=white&labelColor=1e2a5a" alt="PySpark">
   <img src="https://img.shields.io/badge/Governance-Unity%20Catalog-a78bfa?labelColor=1e2a5a" alt="Unity Catalog">
   <img src="https://img.shields.io/badge/Architecture-Medallion-f2c94c?labelColor=1e2a5a" alt="Medallion">
-  <img src="https://img.shields.io/badge/Step-05%20of%2010-2ea44f?labelColor=1e2a5a" alt="Progress">
+  <img src="https://img.shields.io/badge/Step-06%20of%2010-2ea44f?labelColor=1e2a5a" alt="Progress">
   <img src="https://img.shields.io/badge/Status-building-5eead4?labelColor=1e2a5a" alt="Status">
 </p>
 
@@ -58,7 +58,7 @@ An airline loyalty team wants to personalize offers, but its customer data is sc
 
 | Goal | Target | Status |
 |---|---|---|
-| One profile per traveller | 0 duplicate customers in gold, proven by tests | ⏳ |
+| One profile per traveller | 0 duplicate customers in gold, proven by tests | ✅ 106 rows = 106 people |
 | No silent data loss | bronze rows = silver + quarantine + removed duplicates | ✅ proven for all 4 tables |
 | Full tier history | any member's tier on any past date, from SCD2 | ✅ point-in-time query works |
 | Personal data protected | email masked for non-privileged groups | ⏳ |
@@ -80,8 +80,8 @@ What each step built, why, and the interview questions it answers: [`docs/build-
 | 03 | Bronze: incremental ingestion with Auto Loader | ✅ Done |
 | 04 | Silver: types, deduplication, quality checks and quarantine | ✅ Done |
 | 05 | Silver: SCD2 member history with MERGE, plus the identity map | ✅ Done |
-| 06 | Gold: customer_360, loyalty KPIs, personalization features | ⏳ Next |
-| 07 | Governance: grants, email masking, row filters | 🔜 Planned |
+| 06 | Gold: customer_360, loyalty KPIs, personalization features | ✅ Done |
+| 07 | Governance: grants, email masking, row filters | ⏳ Next |
 | 08 | Legacy warehouse migration and reconciliation | 🔜 Planned |
 | 09 | Lakeflow Job, Asset Bundle, tests with pytest, CI | 🔜 Planned |
 | 10 | Results, demo video, write-up | 🔜 Planned |
@@ -164,6 +164,28 @@ Member history and identity, built by [`notebooks/04_silver_scd2_identity`](note
 - **Point in time:** M000086 was GOLD on 1 Dec and PLATINUM on 3 Dec.
 - **Checks:** every member has exactly one current version; linking web events didn't change the row count (no join fan-out).
 
+Gold tables, built by [`notebooks/05_gold`](notebooks/05_gold.ipynb):
+
+| Table | Rows | One row is |
+|---|---|---|
+| `customer_360` | 106 | one real person: profile, linked IDs, bookings, spend, next flight, favourite destination, miles balance, web activity |
+| `kpi_tier_summary` | 4 | one tier: customers, total and average spend, miles balance |
+| `kpi_monthly_revenue` | 2 | one booking month: bookings, revenue, active customers |
+| `customer_features` | 106 | one customer: spend band, recency, destinations and a rule-based offer hint |
+
+- **One row per real person:** bookings and miles of re-registered IDs roll up to their golden customer. Asserted: 106 rows, 106 people, 0 duplicates.
+- **Nothing lost:** every booking, miles row and web event links to a customer (asserted). Customers without activity stay, with zeros.
+- **Reproducible:** "today" is fixed at 2026-12-03, so 30-day windows never drift.
+- **Offer hints:** 84 route offers (searched a destination they don't usually fly to), 13 thank-you, 7 welcome (no flight yet), 2 flagged for review.
+- **Finding:** 2 customers have a negative miles balance (redeemed more than earned). Gold flags them instead of hiding them.
+
+| Tier | Customers | Total spend (EUR) | Avg spend (EUR) |
+|---|---|---|---|
+| BASE | 29 | 52,358.88 | 1,805.48 |
+| SILVER | 18 | 40,986.26 | 2,277.01 |
+| GOLD | 23 | 68,667.95 | 2,985.56 |
+| PLATINUM | 36 | 76,614.47 | 2,128.18 |
+
 Repo structure:
 
 ```
@@ -173,7 +195,8 @@ loyalty-customer-360-lakehouse/
 │   ├── 01_generate_data.ipynb   # seeded synthetic data, 2 batches, with planted problems
 │   ├── 02_bronze_ingest.ipynb   # Auto Loader: landing files -> bronze Delta tables
 │   ├── 03_silver_clean.ipynb    # quality gate: type, check, quarantine, dedup, reconcile
-│   └── 04_silver_scd2_identity.ipynb  # SCD2 member history (window + MERGE), identity map
+│   ├── 04_silver_scd2_identity.ipynb  # SCD2 member history (window + MERGE), identity map
+│   └── 05_gold.ipynb            # customer_360, KPIs, offer features
 ├── docs/build-notes.md          # what each step built, the decisions, interview Q&A
 ├── assets/                      # README images
 └── README.md
