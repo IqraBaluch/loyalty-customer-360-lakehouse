@@ -1,0 +1,4 @@
+learning-kit/
+.venv/
+__pycache__/
+.vscode/

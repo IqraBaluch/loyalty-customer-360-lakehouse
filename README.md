@@ -1,3 +1,89 @@
 <p align="center">
   <img src="assets/banner.svg" alt="Loyalty Customer 360 Lakehouse" width="100%">
 </p>
+
+<p align="center">
+  <img src="https://img.shields.io/badge/Databricks-Free%20Edition-FF3621?logo=databricks&logoColor=white&labelColor=1e2a5a" alt="Databricks">
+  <img src="https://img.shields.io/badge/Storage-Delta%20Lake-00ADD4?labelColor=1e2a5a" alt="Delta Lake">
+  <img src="https://img.shields.io/badge/Engine-PySpark-e0913a?logo=apachespark&logoColor=white&labelColor=1e2a5a" alt="PySpark">
+  <img src="https://img.shields.io/badge/Governance-Unity%20Catalog-a78bfa?labelColor=1e2a5a" alt="Unity Catalog">
+  <img src="https://img.shields.io/badge/Architecture-Medallion-f2c94c?labelColor=1e2a5a" alt="Medallion">
+  <img src="https://img.shields.io/badge/Step-01%20of%2010-2ea44f?labelColor=1e2a5a" alt="Progress">
+  <img src="https://img.shields.io/badge/Status-building-5eead4?labelColor=1e2a5a" alt="Status">
+</p>
+
+<p align="center">
+  An airline loyalty lakehouse on Databricks that turns <b>many messy records about the same traveller</b><br>
+  into <b>one trusted, governed customer profile</b>, ready for personalized offers.
+</p>
+
+## The problem
+
+An airline loyalty team wants to personalize offers, but its customer data is scattered and unreliable:
+
+- Bookings, miles transactions and web events live in **separate systems**, so nobody sees the whole customer.
+- The same traveller appears under **different IDs and spellings**, so one person looks like three.
+- Feeds arrive with **duplicates, late records and broken rows**, and bad data quietly reaches reports.
+- When a member's tier changes, the old value is **overwritten**, so past offers can't be explained.
+- Emails and other **personal data are visible to everyone** who can query the tables.
+- Part of the history still sits in a **legacy warehouse** that has to be migrated without losing a row.
+
+## The solution
+
+| | |
+|---|---|
+| 🥉🥈🥇 **Medallion layers** | Raw files land in bronze, get cleaned and modeled in silver, and become customer-ready tables in gold. |
+| 🧭 **One customer ID** | An identity map links bookings, miles and web events to a single golden customer ID. |
+| 🕰️ **Full history** | SCD Type 2 keeps every version of a member's tier and profile, so any date can be queried. |
+| 🚧 **Quality gate** | Every record either reaches silver or lands in quarantine with a reason. Nothing is silently dropped. |
+| 🔐 **Governed by Unity Catalog** | Access by group, masked personal data, row filters by market, and lineage for every table. |
+| 🔁 **Proven migration** | Legacy tables are rebuilt in Databricks and reconciled with counts, sums and hashes. |
+| ⚙️ **Deployed from Git** | One Lakeflow Job runs the pipeline; Asset Bundles and CI deploy it from this repo. |
+
+<p align="center">
+  <img src="assets/architecture.svg" alt="Architecture: Sources → Bronze → Silver → Gold → Consumers, with a quarantine for bad rows and Unity Catalog governance" width="100%">
+</p>
+
+<p align="center">
+  <img src="assets/workflow.svg" alt="Lakeflow Job: generate_data → bronze_ingest → silver_clean → silver_members and silver_identity → gold_customer_360 → gold_loyalty_kpis and gold_features" width="100%">
+</p>
+
+<p align="center">
+  <img src="assets/flowchart.svg" alt="Quality gate: each bronze record is validated, deduplicated and checked; failures go to quarantine; changed members get a new SCD2 version" width="100%">
+</p>
+
+> The diagrams show the target design. The build log below shows what is actually finished.
+
+## Success criteria
+
+| Goal | Target | Status |
+|---|---|---|
+| One profile per traveller | 0 duplicate customers in gold, proven by tests | ⏳ |
+| No silent data loss | bronze rows = silver + quarantine + removed duplicates | ⏳ |
+| Full tier history | any member's tier on any past date, from SCD2 | ⏳ |
+| Personal data protected | email masked for non-privileged groups | ⏳ |
+| Migration you can trust | legacy vs lakehouse: counts, sums and hashes match | ⏳ |
+| Repeatable deployment | whole pipeline deployed from Git with one command | ⏳ |
+
+<p align="center">
+  <img src="assets/progress.svg" alt="Build progress" width="100%">
+</p>
+
+## Build log
+
+| Step | What gets built | Status |
+|---|---|---|
+| 01 | Setup: repo, Databricks workspace, Git folder, catalog, schemas, volumes | ⏳ In progress |
+| 02 | Synthetic loyalty data with deliberate duplicates, late and broken rows | 🔜 Planned |
+| 03 | Bronze: incremental ingestion with Auto Loader | 🔜 Planned |
+| 04 | Silver: types, deduplication, quality checks and quarantine | 🔜 Planned |
+| 05 | Silver: SCD2 member history with MERGE, plus the identity map | 🔜 Planned |
+| 06 | Gold: customer_360, loyalty KPIs, personalization features | 🔜 Planned |
+| 07 | Governance: grants, email masking, row filters | 🔜 Planned |
+| 08 | Legacy warehouse migration and reconciliation | 🔜 Planned |
+| 09 | Lakeflow Job, Asset Bundle, tests with pytest, CI | 🔜 Planned |
+| 10 | Results, demo video, write-up | 🔜 Planned |
+
+## About me
+
+Data engineer working with Microsoft Fabric, Databricks and Snowflake (SnowPro Core certified). Profile: [github.com/IqraBaluch](https://github.com/IqraBaluch)
