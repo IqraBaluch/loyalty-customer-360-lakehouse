@@ -73,8 +73,8 @@ An airline loyalty team wants to personalize offers, but its customer data is sc
 
 | Step | What gets built | Status |
 |---|---|---|
-| 01 | Setup: repo, Databricks workspace, Git folder, catalog, schemas, volumes | ⏳ In progress |
-| 02 | Synthetic loyalty data with deliberate duplicates, late and broken rows | 🔜 Planned |
+| 01 | Setup: repo, Databricks workspace, Git folder, catalog, schemas, volumes | ✅ Done |
+| 02 | Synthetic loyalty data with deliberate duplicates, late and broken rows | ⏳ Next |
 | 03 | Bronze: incremental ingestion with Auto Loader | 🔜 Planned |
 | 04 | Silver: types, deduplication, quality checks and quarantine | 🔜 Planned |
 | 05 | Silver: SCD2 member history with MERGE, plus the identity map | 🔜 Planned |
@@ -83,6 +83,30 @@ An airline loyalty team wants to personalize offers, but its customer data is sc
 | 08 | Legacy warehouse migration and reconciliation | 🔜 Planned |
 | 09 | Lakeflow Job, Asset Bundle, tests with pytest, CI | 🔜 Planned |
 | 10 | Results, demo video, write-up | 🔜 Planned |
+
+## What exists so far
+
+Unity Catalog layout, created by [`notebooks/00_setup`](notebooks/00_setup.ipynb):
+
+```
+loyalty                      # catalog: one per project
+├── bronze                   # raw, append-only tables
+│   └── landing (volume)     # raw source files land here: /Volumes/loyalty/bronze/landing/
+├── silver                   # cleaned, deduplicated, historized
+├── gold                     # business-ready tables
+└── ops                      # operational data
+    └── checkpoints (volume) # streaming checkpoints
+```
+
+Repo structure:
+
+```
+loyalty-customer-360-lakehouse/
+├── notebooks/
+│   └── 00_setup.ipynb       # catalog, schemas, volumes (idempotent: safe to re-run)
+├── assets/                  # README images
+└── README.md
+```
 
 ## About me
 
