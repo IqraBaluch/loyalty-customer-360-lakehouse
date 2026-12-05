@@ -8,7 +8,7 @@
   <img src="https://img.shields.io/badge/Engine-PySpark-e0913a?logo=apachespark&logoColor=white&labelColor=1e2a5a" alt="PySpark">
   <img src="https://img.shields.io/badge/Governance-Unity%20Catalog-a78bfa?labelColor=1e2a5a" alt="Unity Catalog">
   <img src="https://img.shields.io/badge/Architecture-Medallion-f2c94c?labelColor=1e2a5a" alt="Medallion">
-  <img src="https://img.shields.io/badge/Step-03%20of%2010-2ea44f?labelColor=1e2a5a" alt="Progress">
+  <img src="https://img.shields.io/badge/Step-04%20of%2010-2ea44f?labelColor=1e2a5a" alt="Progress">
   <img src="https://img.shields.io/badge/Status-building-5eead4?labelColor=1e2a5a" alt="Status">
 </p>
 
@@ -59,7 +59,7 @@ An airline loyalty team wants to personalize offers, but its customer data is sc
 | Goal | Target | Status |
 |---|---|---|
 | One profile per traveller | 0 duplicate customers in gold, proven by tests | ⏳ |
-| No silent data loss | bronze rows = silver + quarantine + removed duplicates | ⏳ |
+| No silent data loss | bronze rows = silver + quarantine + removed duplicates | ✅ proven for all 4 tables |
 | Full tier history | any member's tier on any past date, from SCD2 | ⏳ |
 | Personal data protected | email masked for non-privileged groups | ⏳ |
 | Migration you can trust | legacy vs lakehouse: counts, sums and hashes match | ⏳ |
@@ -71,13 +71,15 @@ An airline loyalty team wants to personalize offers, but its customer data is sc
 
 ## Build log
 
+What each step built, why, and the interview questions it answers: [`docs/build-notes.md`](docs/build-notes.md).
+
 | Step | What gets built | Status |
 |---|---|---|
 | 01 | Setup: repo, Databricks workspace, Git folder, catalog, schemas, volumes | ✅ Done |
 | 02 | Synthetic loyalty data with deliberate duplicates, late and broken rows | ✅ Done |
 | 03 | Bronze: incremental ingestion with Auto Loader | ✅ Done |
-| 04 | Silver: types, deduplication, quality checks and quarantine | ⏳ Next |
-| 05 | Silver: SCD2 member history with MERGE, plus the identity map | 🔜 Planned |
+| 04 | Silver: types, deduplication, quality checks and quarantine | ✅ Done |
+| 05 | Silver: SCD2 member history with MERGE, plus the identity map | ⏳ Next |
 | 06 | Gold: customer_360, loyalty KPIs, personalization features | 🔜 Planned |
 | 07 | Governance: grants, email masking, row filters | 🔜 Planned |
 | 08 | Legacy warehouse migration and reconciliation | 🔜 Planned |
@@ -134,6 +136,21 @@ Bronze tables, loaded by [`notebooks/02_bronze_ingest`](notebooks/02_bronze_inge
 - Raw: every data column is kept as text. Each row also records `_source_file` and `_ingest_ts`.
 - Safe: values that don't fit the schema go to `_rescued_data` instead of being lost.
 
+Silver tables, built by [`notebooks/03_silver_clean`](notebooks/03_silver_clean.ipynb) (the quality gate):
+
+| Table | Bronze | Silver | Quarantined | Duplicates removed |
+|---|---|---|---|---|
+| `members_clean` | 122 | 118 | 1 | 3 |
+| `bookings_clean` | 409 | 401 | 3 | 5 |
+| `miles_transactions_clean` | 440 | 440 | 0 | 0 |
+| `web_events_clean` | 700 | 700 | 0 | 0 |
+
+- **Typed:** timestamps, dates, `DECIMAL(10,2)` for money (never float), integers for miles. Bad values become NULL with `try_cast` instead of crashing the job.
+- **Checked:** every table has named business rules (e.g. *flight before booking*, *fare missing or negative*).
+- **Quarantined, not dropped:** failing rows land in `loyalty.silver.quarantine` with every failed rule, the full record as JSON, the source file and load time.
+- **Deduplicated:** one row per business key, newest load wins. Members are keyed on `member_id` + `updated_at`, so real changes survive for SCD2 while identical resends are removed.
+- **Reconciled:** the notebook asserts bronze = silver + quarantined + duplicates for every table, and stops if a row is lost.
+
 Repo structure:
 
 ```
@@ -141,7 +158,9 @@ loyalty-customer-360-lakehouse/
 ├── notebooks/
 │   ├── 00_setup.ipynb           # catalog, schemas, volumes (idempotent: safe to re-run)
 │   ├── 01_generate_data.ipynb   # seeded synthetic data, 2 batches, with planted problems
-│   └── 02_bronze_ingest.ipynb   # Auto Loader: landing files -> bronze Delta tables
+│   ├── 02_bronze_ingest.ipynb   # Auto Loader: landing files -> bronze Delta tables
+│   └── 03_silver_clean.ipynb    # quality gate: type, check, quarantine, dedup, reconcile
+├── docs/build-notes.md          # what each step built, the decisions, interview Q&A
 ├── assets/                      # README images
 └── README.md
 ```
