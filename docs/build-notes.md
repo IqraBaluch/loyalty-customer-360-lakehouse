@@ -1,4 +1,4 @@
-# Build notes: Steps 01–07
+# Build notes: Steps 01–08
 
 What was built, why each decision was made, and the questions it answers.
 Every number here comes from a real run of the notebooks.
@@ -237,6 +237,35 @@ loyalty                      # catalog: one per project
 
 ---
 
+## Step 08 · Legacy migration and reconciliation
+
+**Goal:** prove the lakehouse reproduces the legacy warehouse, and explain every difference before users switch.
+
+**What was built** (`notebooks/07_migration`)
+- `loyalty.legacy.td_bookings`: a simulated Teradata **SET table** (exact duplicates silently dropped: 409 → 404 rows), with **no quality rules**.
+- `loyalty.legacy.td_monthly_revenue`: the legacy report, with the original Teradata SQL kept as a comment and translated to Databricks SQL (`SEL` → `SELECT`, `CAST(... AS FORMAT 'YYYY-MM')` → `date_format`, `ZEROIFNULL` → `coalesce`).
+- `reconcile(name, legacy, new, columns)`: a reusable row-by-row comparison with `exceptAll` in both directions.
+
+**Results**
+| Check | Result |
+|---|---|
+| Row level | legacy 404, lakehouse 401: **401 identical**, 3 only in legacy, 0 only in lakehouse |
+| Explanation | B0000402 *fare missing or negative*, B0000403 *member_id missing or invalid*, B0000404 *flight before booking*: all 3 matched to quarantine reasons |
+| Report level | Nov identical (1 booking, €372.91); Dec 359 vs 356 bookings, €240,173.80 vs €238,254.65 |
+| Gap check | €1,919.15 gap = −50.00 + 857.31 + 1,111.84, asserted to the cent |
+| Verdict | **PASS**: every difference is explained by the new quality rules |
+
+**Decisions**
+| Decision | Why |
+|---|---|
+| Reconcile at row **and** report level | Matching totals can hide offsetting errors; row level finds them, report level proves what users will see. |
+| `exceptAll` both ways | Catches missing rows, extra rows and changed values in one pass (like comparing a hash of each row). |
+| Explain, don't just compare | A migration isn't done when numbers differ; it's done when every difference has a reason. |
+| Fail loudly | `assert` stops the notebook if any difference is unexplained. |
+| Watch Teradata semantics | SET tables drop duplicates silently. The new pipeline dedups explicitly, so behaviour is visible and tested. |
+
+---
+
 ## Interview questions these steps answer
 
 | Question | Short answer |
@@ -263,3 +292,6 @@ loyalty                      # catalog: one per project
 | Why not mask in the pipeline tables? | Joins need real values. Protect the published layer people read. |
 | What does a user need to read a table? | `USE CATALOG` + `USE SCHEMA` + `SELECT`. |
 | How do you find PII across the platform? | Tags on tables and columns, searchable in Catalog Explorer. |
+| How do you validate a migration? | Row-level comparison (counts + `exceptAll` both ways) and report-level comparison, then explain every difference. Assert, don't eyeball. |
+| What's a Teradata SET table gotcha? | It silently drops exact duplicate rows. The lakehouse must dedup explicitly or counts drift. |
+| The numbers differ. Is the new system wrong? | Not necessarily. Here the gap was 3 invalid bookings the legacy report counted; the lakehouse quarantines them. |

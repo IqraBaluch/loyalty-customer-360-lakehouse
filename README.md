@@ -8,7 +8,7 @@
   <img src="https://img.shields.io/badge/Engine-PySpark-e0913a?logo=apachespark&logoColor=white&labelColor=1e2a5a" alt="PySpark">
   <img src="https://img.shields.io/badge/Governance-Unity%20Catalog-a78bfa?labelColor=1e2a5a" alt="Unity Catalog">
   <img src="https://img.shields.io/badge/Architecture-Medallion-f2c94c?labelColor=1e2a5a" alt="Medallion">
-  <img src="https://img.shields.io/badge/Step-07%20of%2010-2ea44f?labelColor=1e2a5a" alt="Progress">
+  <img src="https://img.shields.io/badge/Step-08%20of%2010-2ea44f?labelColor=1e2a5a" alt="Progress">
   <img src="https://img.shields.io/badge/Status-building-5eead4?labelColor=1e2a5a" alt="Status">
 </p>
 
@@ -62,7 +62,7 @@ An airline loyalty team wants to personalize offers, but its customer data is sc
 | No silent data loss | bronze rows = silver + quarantine + removed duplicates | ✅ proven for all 4 tables |
 | Full tier history | any member's tier on any past date, from SCD2 | ✅ point-in-time query works |
 | Personal data protected | email masked for non-privileged groups | ✅ masked email and phone, EU-only rows |
-| Migration you can trust | legacy vs lakehouse: counts, sums and hashes match | ⏳ |
+| Migration you can trust | legacy vs lakehouse: counts, sums and hashes match | ✅ every difference explained: PASS |
 | Repeatable deployment | whole pipeline deployed from Git with one command | ⏳ |
 
 <p align="center">
@@ -82,8 +82,8 @@ What each step built, why, and the interview questions it answers: [`docs/build-
 | 05 | Silver: SCD2 member history with MERGE, plus the identity map | ✅ Done |
 | 06 | Gold: customer_360, loyalty KPIs, personalization features | ✅ Done |
 | 07 | Governance: grants, email masking, row filters | ✅ Done |
-| 08 | Legacy warehouse migration and reconciliation | ⏳ Next |
-| 09 | Lakeflow Job, Asset Bundle, tests with pytest, CI | 🔜 Planned |
+| 08 | Legacy warehouse migration and reconciliation | ✅ Done |
+| 09 | Lakeflow Job, Asset Bundle, tests with pytest, CI | ⏳ Next |
 | 10 | Results, demo video, write-up | 🔜 Planned |
 
 ## What exists so far
@@ -198,6 +198,20 @@ Governance, applied by [`notebooks/06_governance`](notebooks/06_governance.ipynb
 
 Pipeline tables stay unmasked because the identity map needs real emails. People read the governed, published table.
 
+Legacy migration, proven by [`notebooks/07_migration`](notebooks/07_migration.ipynb):
+
+A simulated Teradata-style warehouse (`loyalty.legacy`: a SET table that silently drops duplicates, and no quality rules) was reconciled against the lakehouse.
+
+| Level | Legacy | Lakehouse | Result |
+|---|---|---|---|
+| Bookings (row by row) | 404 rows | 401 rows | 401 identical; 3 only in legacy, 0 only in lakehouse |
+| Revenue, Nov 2026 | 1 booking, €372.91 | 1 booking, €372.91 | identical |
+| Revenue, Dec 2026 | 359 bookings, €240,173.80 | 356 bookings, €238,254.65 | gap €1,919.15 |
+
+- The 3 legacy-only bookings are exactly the ones the new quality rules quarantine: a **negative fare** (−€50.00), a booking with **no member**, and a **flight before its booking**.
+- The revenue gap (−50.00 + 857.31 + 1,111.84 = **€1,919.15**) equals their fares to the cent. The notebook asserts this.
+- **Verdict: PASS.** The lakehouse reproduces the legacy report, and the migration exposed 3 bad rows the legacy report had been counting as revenue.
+
 Repo structure:
 
 ```
@@ -209,7 +223,8 @@ loyalty-customer-360-lakehouse/
 │   ├── 03_silver_clean.ipynb    # quality gate: type, check, quarantine, dedup, reconcile
 │   ├── 04_silver_scd2_identity.ipynb  # SCD2 member history (window + MERGE), identity map
 │   ├── 05_gold.ipynb            # customer_360, KPIs, offer features
-│   └── 06_governance.ipynb      # masks, row filter, grants, tags, comments
+│   ├── 06_governance.ipynb      # masks, row filter, grants, tags, comments
+│   └── 07_migration.ipynb       # legacy simulation, SQL translation, row + report reconciliation
 ├── docs/build-notes.md          # what each step built, the decisions, interview Q&A
 ├── assets/                      # README images
 └── README.md
