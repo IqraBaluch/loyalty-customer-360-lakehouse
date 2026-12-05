@@ -8,7 +8,7 @@
   <img src="https://img.shields.io/badge/Engine-PySpark-e0913a?logo=apachespark&logoColor=white&labelColor=1e2a5a" alt="PySpark">
   <img src="https://img.shields.io/badge/Governance-Unity%20Catalog-a78bfa?labelColor=1e2a5a" alt="Unity Catalog">
   <img src="https://img.shields.io/badge/Architecture-Medallion-f2c94c?labelColor=1e2a5a" alt="Medallion">
-  <img src="https://img.shields.io/badge/Step-01%20of%2010-2ea44f?labelColor=1e2a5a" alt="Progress">
+  <img src="https://img.shields.io/badge/Step-03%20of%2010-2ea44f?labelColor=1e2a5a" alt="Progress">
   <img src="https://img.shields.io/badge/Status-building-5eead4?labelColor=1e2a5a" alt="Status">
 </p>
 
@@ -74,9 +74,9 @@ An airline loyalty team wants to personalize offers, but its customer data is sc
 | Step | What gets built | Status |
 |---|---|---|
 | 01 | Setup: repo, Databricks workspace, Git folder, catalog, schemas, volumes | ✅ Done |
-| 02 | Synthetic loyalty data with deliberate duplicates, late and broken rows | ⏳ Next |
-| 03 | Bronze: incremental ingestion with Auto Loader | 🔜 Planned |
-| 04 | Silver: types, deduplication, quality checks and quarantine | 🔜 Planned |
+| 02 | Synthetic loyalty data with deliberate duplicates, late and broken rows | ✅ Done |
+| 03 | Bronze: incremental ingestion with Auto Loader | ✅ Done |
+| 04 | Silver: types, deduplication, quality checks and quarantine | ⏳ Next |
 | 05 | Silver: SCD2 member history with MERGE, plus the identity map | 🔜 Planned |
 | 06 | Gold: customer_360, loyalty KPIs, personalization features | 🔜 Planned |
 | 07 | Governance: grants, email masking, row filters | 🔜 Planned |
@@ -98,13 +98,51 @@ loyalty                      # catalog: one per project
     └── checkpoints (volume) # streaming checkpoints
 ```
 
+Landing files, written by [`notebooks/01_generate_data`](notebooks/01_generate_data.ipynb) (seeded, so every run produces the same data):
+
+| Folder | Format | Batch 1 (1 Dec) | Batch 2 (2 Dec) |
+|---|---|---|---|
+| `members/` | CSV | 100 rows | 22 rows |
+| `bookings/` | CSV | 300 rows | 109 rows |
+| `miles_transactions/` | CSV | 328 rows | 112 rows |
+| `web_events/` | JSON Lines | 500 rows | 200 rows |
+
+Problems planted in batch 2, on purpose, for the pipeline to handle:
+
+| # | Problem | Handled by |
+|---|---|---|
+| 1 | 10 members move up a tier | SCD2 history |
+| 2 | 3 members re-sent with identical data | SCD2 skips unchanged rows |
+| 3 | 3 people re-register with a new ID, the same email in capitals and a shortened first name | identity map |
+| 4 | a member with no `member_id` | quarantine |
+| 5 | 5 bookings re-sent exactly | deduplication |
+| 6 | a booking from 15 Nov arriving late | incremental load |
+| 7 | a negative fare, a booking with no member, a flight before its booking | quarantine |
+
+Web events carry only an email, in messy spellings (capitals, spaces), and no `member_id`.
+
+Bronze tables, loaded by [`notebooks/02_bronze_ingest`](notebooks/02_bronze_ingest.ipynb) with Auto Loader:
+
+| Table | Rows | Source |
+|---|---|---|
+| `loyalty.bronze.members_raw` | 122 | CSV |
+| `loyalty.bronze.bookings_raw` | 409 | CSV |
+| `loyalty.bronze.miles_transactions_raw` | 440 | CSV |
+| `loyalty.bronze.web_events_raw` | 700 | JSON Lines |
+
+- Incremental: re-running the notebook loads **0 new rows**. The checkpoint in `/Volumes/loyalty/ops/checkpoints/` remembers every file.
+- Raw: every data column is kept as text. Each row also records `_source_file` and `_ingest_ts`.
+- Safe: values that don't fit the schema go to `_rescued_data` instead of being lost.
+
 Repo structure:
 
 ```
 loyalty-customer-360-lakehouse/
 ├── notebooks/
-│   └── 00_setup.ipynb       # catalog, schemas, volumes (idempotent: safe to re-run)
-├── assets/                  # README images
+│   ├── 00_setup.ipynb           # catalog, schemas, volumes (idempotent: safe to re-run)
+│   ├── 01_generate_data.ipynb   # seeded synthetic data, 2 batches, with planted problems
+│   └── 02_bronze_ingest.ipynb   # Auto Loader: landing files -> bronze Delta tables
+├── assets/                      # README images
 └── README.md
 ```
 
