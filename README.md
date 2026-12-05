@@ -8,7 +8,7 @@
   <img src="https://img.shields.io/badge/Engine-PySpark-e0913a?logo=apachespark&logoColor=white&labelColor=1e2a5a" alt="PySpark">
   <img src="https://img.shields.io/badge/Governance-Unity%20Catalog-a78bfa?labelColor=1e2a5a" alt="Unity Catalog">
   <img src="https://img.shields.io/badge/Architecture-Medallion-f2c94c?labelColor=1e2a5a" alt="Medallion">
-  <img src="https://img.shields.io/badge/Step-04%20of%2010-2ea44f?labelColor=1e2a5a" alt="Progress">
+  <img src="https://img.shields.io/badge/Step-05%20of%2010-2ea44f?labelColor=1e2a5a" alt="Progress">
   <img src="https://img.shields.io/badge/Status-building-5eead4?labelColor=1e2a5a" alt="Status">
 </p>
 
@@ -60,7 +60,7 @@ An airline loyalty team wants to personalize offers, but its customer data is sc
 |---|---|---|
 | One profile per traveller | 0 duplicate customers in gold, proven by tests | ⏳ |
 | No silent data loss | bronze rows = silver + quarantine + removed duplicates | ✅ proven for all 4 tables |
-| Full tier history | any member's tier on any past date, from SCD2 | ⏳ |
+| Full tier history | any member's tier on any past date, from SCD2 | ✅ point-in-time query works |
 | Personal data protected | email masked for non-privileged groups | ⏳ |
 | Migration you can trust | legacy vs lakehouse: counts, sums and hashes match | ⏳ |
 | Repeatable deployment | whole pipeline deployed from Git with one command | ⏳ |
@@ -79,8 +79,8 @@ What each step built, why, and the interview questions it answers: [`docs/build-
 | 02 | Synthetic loyalty data with deliberate duplicates, late and broken rows | ✅ Done |
 | 03 | Bronze: incremental ingestion with Auto Loader | ✅ Done |
 | 04 | Silver: types, deduplication, quality checks and quarantine | ✅ Done |
-| 05 | Silver: SCD2 member history with MERGE, plus the identity map | ⏳ Next |
-| 06 | Gold: customer_360, loyalty KPIs, personalization features | 🔜 Planned |
+| 05 | Silver: SCD2 member history with MERGE, plus the identity map | ✅ Done |
+| 06 | Gold: customer_360, loyalty KPIs, personalization features | ⏳ Next |
 | 07 | Governance: grants, email masking, row filters | 🔜 Planned |
 | 08 | Legacy warehouse migration and reconciliation | 🔜 Planned |
 | 09 | Lakeflow Job, Asset Bundle, tests with pytest, CI | 🔜 Planned |
@@ -151,6 +151,19 @@ Silver tables, built by [`notebooks/03_silver_clean`](notebooks/03_silver_clean.
 - **Deduplicated:** one row per business key, newest load wins. Members are keyed on `member_id` + `updated_at`, so real changes survive for SCD2 while identical resends are removed.
 - **Reconciled:** the notebook asserts bronze = silver + quarantined + duplicates for every table, and stops if a row is lost.
 
+Member history and identity, built by [`notebooks/04_silver_scd2_identity`](notebooks/04_silver_scd2_identity.ipynb):
+
+| Table | Rows | What it holds |
+|---|---|---|
+| `dim_member` | 120 | SCD Type 2: every version of every member with `valid_from`, `valid_to`, `is_current` and a `row_hash` fingerprint |
+| `identity_map` | 109 | each `member_id` → one `golden_customer_id` (106 real people; 3 re-registrations merged) |
+| `web_events_identified` | 700 | web events with their `golden_customer_id` (700 of 700 matched) |
+
+- **Full build:** `lag` drops fake changes (same hash), `lead` sets each version's `valid_to`. 10 members have 2 versions after their tier upgrades.
+- **Incremental update:** a `MERGE` with the staged-union pattern closes the old version and inserts the new one in one statement. Unchanged records are skipped by comparing hashes, and new members are inserted.
+- **Point in time:** M000086 was GOLD on 1 Dec and PLATINUM on 3 Dec.
+- **Checks:** every member has exactly one current version; linking web events didn't change the row count (no join fan-out).
+
 Repo structure:
 
 ```
@@ -159,7 +172,8 @@ loyalty-customer-360-lakehouse/
 │   ├── 00_setup.ipynb           # catalog, schemas, volumes (idempotent: safe to re-run)
 │   ├── 01_generate_data.ipynb   # seeded synthetic data, 2 batches, with planted problems
 │   ├── 02_bronze_ingest.ipynb   # Auto Loader: landing files -> bronze Delta tables
-│   └── 03_silver_clean.ipynb    # quality gate: type, check, quarantine, dedup, reconcile
+│   ├── 03_silver_clean.ipynb    # quality gate: type, check, quarantine, dedup, reconcile
+│   └── 04_silver_scd2_identity.ipynb  # SCD2 member history (window + MERGE), identity map
 ├── docs/build-notes.md          # what each step built, the decisions, interview Q&A
 ├── assets/                      # README images
 └── README.md

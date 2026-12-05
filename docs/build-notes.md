@@ -1,4 +1,4 @@
-# Build notes: Steps 01–04
+# Build notes: Steps 01–05
 
 What was built, why each decision was made, and the questions it answers.
 Every number here comes from a real run of the notebooks.
@@ -135,6 +135,42 @@ loyalty                      # catalog: one per project
 
 ---
 
+## Step 05 · SCD2 history + identity map
+
+**Goal:** never lose a member's past, and know which records are the same real person.
+
+**What was built** (`notebooks/04_silver_scd2_identity`)
+
+| Table | Rows | What it holds |
+|---|---|---|
+| `loyalty.silver.dim_member` | 120 | every version of every member, with `valid_from`, `valid_to`, `is_current`, `row_hash` |
+| `loyalty.silver.identity_map` | 109 | `member_id` → `golden_customer_id` (106 real people) |
+| `loyalty.silver.web_events_identified` | 700 | web events with their `golden_customer_id` (700 of 700 matched) |
+
+**How SCD2 was built, two ways**
+1. **Full build with window functions:** a `row_hash` (SHA-256 of first name, last name, email, phone, country, tier) fingerprints each version. `lag` removes "fake changes" (same hash as the version before). `lead` sets `valid_to` to the next version's `updated_at`. Result: 118 rows, 108 current, 10 closed.
+2. **Incremental MERGE (staged union):** the change feed is unioned with itself. One copy is keyed on `member_id` and closes the current row when the hash differs. The other copy is keyed on NULL, so it never matches and inserts the new version. A test feed with 3 cases gave exactly the expected result: M000001 BASE → SILVER (old row closed, new row current), M000002 unchanged (skipped), M000200 new (inserted). Result: 120 rows, 109 current.
+
+**Proof**
+- Every member has exactly one current version (an `assert` checks it).
+- Point in time: M000086 was **GOLD** on 1 Dec and **PLATINUM** on 3 Dec.
+
+**Identity map**
+- Rule: the same cleaned email (trimmed, lowercase) means the same person. The oldest `member_id` becomes the `golden_customer_id`.
+- It merged all 3 planted re-registrations: Piot Khan → M000050 (Piotr), Len Kowalska → M000031 (Lena), Piot Rossi → M000085 (Piotr).
+- Web events are joined through a **distinct** email → customer map. Without `distinct()`, an email shared by two member IDs would double its events (a join fan-out). Row count before and after the join is asserted equal.
+
+**Decisions**
+| Decision | Why |
+|---|---|
+| Hash of tracked columns | One comparison instead of six. An identical resend has the same hash, so no fake version is created. |
+| `valid_to` NULL for the current row | Simple "current" filter, and point-in-time queries use `valid_from <= t < valid_to`. |
+| Staged-union MERGE | Close the old version and insert the new one in **one** atomic statement. |
+| Deterministic email match first | Exact, explainable and auditable. Fuzzy name matching (Piot vs Piotr) can be added later as a second rule with a confidence score. |
+| Oldest ID wins | A stable choice: the golden ID doesn't change when more duplicates arrive. |
+
+---
+
 ## Interview questions these steps answer
 
 | Question | Short answer |
@@ -148,3 +184,8 @@ loyalty                      # catalog: one per project
 | Why seed test data, and how? | Reproducible runs. Use a dedicated `random.Random(seed)`, because the global seed is shared state. |
 | Why is CSV text in bronze? | Bronze is raw. Types are applied in silver, where bad values can be caught. |
 | Sources send history? | No, they send current state. SCD2 builds the history. |
+| What is SCD Type 2? | Keep every version of a record with a validity window, so history can be queried at any point in time. |
+| How do you detect a real change? | Compare a hash of the tracked columns. Same hash = no new version. |
+| How does SCD2 MERGE work? | Staged union: one copy closes the current row, a NULL-keyed copy inserts the new version. |
+| How do you resolve identities? | Deterministic rules first (same cleaned email), oldest ID as the golden ID; fuzzy rules later with confidence scores. |
+| What is a join fan-out? | Duplicate keys on one side multiply rows. Deduplicate the lookup side and assert the row count. |
