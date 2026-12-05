@@ -1,4 +1,4 @@
-# Build notes: Steps 01–06
+# Build notes: Steps 01–07
 
 What was built, why each decision was made, and the questions it answers.
 Every number here comes from a real run of the notebooks.
@@ -209,6 +209,34 @@ loyalty                      # catalog: one per project
 
 ---
 
+## Step 07 · Governance
+
+**Goal:** protect personal data and control access inside the platform, so every tool gets the same rules.
+
+**What was built** (`notebooks/06_governance`)
+- **Comments** on tables and key columns, and **tags** (`contains_pii`, `pii = email / phone`).
+- **SQL functions** holding the rules: `mask_email`, `mask_phone`, `eu_markets_only`. Each uses `is_account_group_member()`.
+- A **published table**, `loyalty.gold.customer_contacts`, with:
+  - column masks on `email` and `phone`
+  - a row filter on `country`
+- **Grants:** `account users` get `USE CATALOG`, `USE SCHEMA` and `SELECT` on the published table only.
+
+**Proof**
+- As a reader outside both groups: 76 of 106 customers visible (US and PK hidden), emails shown as `l***@example.com`, phones as `+48 *** *** 881`.
+- `SHOW GRANTS` lists `SELECT` on the table and `USE SCHEMA` on `loyalty.gold` for `account users`.
+- Lineage in Catalog Explorer traces `customer_contacts` back through gold, silver and bronze.
+
+**Decisions**
+| Decision | Why |
+|---|---|
+| Masks on a published table, not on silver | The identity map joins on real emails. Masking silver would break the pipeline. Pipelines write raw; people read governed. |
+| Rules as functions | Written once, reused, versioned, and enforced for SQL, Python and BI alike. |
+| Group-based rules | Access changes by adding someone to a group, not by editing code. |
+| Table dropped and rebuilt | Re-running is safe; masks and the filter are re-attached every time. |
+| Grant the minimum | Analysts get only the published table, never bronze or silver. |
+
+---
+
 ## Interview questions these steps answer
 
 | Question | Short answer |
@@ -231,3 +259,7 @@ loyalty                      # catalog: one per project
 | How do you guarantee one row per customer? | Aggregate everything by `golden_customer_id` first, then assert row count = distinct customers. |
 | Why fix "today" in a pipeline? | Time windows become reproducible and testable. |
 | What did the data reveal? | Negative miles balances: flagged for review, not hidden. |
+| Column mask vs row filter? | A mask changes what a value looks like; a filter decides which rows you see. |
+| Why not mask in the pipeline tables? | Joins need real values. Protect the published layer people read. |
+| What does a user need to read a table? | `USE CATALOG` + `USE SCHEMA` + `SELECT`. |
+| How do you find PII across the platform? | Tags on tables and columns, searchable in Catalog Explorer. |

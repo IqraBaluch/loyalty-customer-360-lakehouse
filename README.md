@@ -8,7 +8,7 @@
   <img src="https://img.shields.io/badge/Engine-PySpark-e0913a?logo=apachespark&logoColor=white&labelColor=1e2a5a" alt="PySpark">
   <img src="https://img.shields.io/badge/Governance-Unity%20Catalog-a78bfa?labelColor=1e2a5a" alt="Unity Catalog">
   <img src="https://img.shields.io/badge/Architecture-Medallion-f2c94c?labelColor=1e2a5a" alt="Medallion">
-  <img src="https://img.shields.io/badge/Step-06%20of%2010-2ea44f?labelColor=1e2a5a" alt="Progress">
+  <img src="https://img.shields.io/badge/Step-07%20of%2010-2ea44f?labelColor=1e2a5a" alt="Progress">
   <img src="https://img.shields.io/badge/Status-building-5eead4?labelColor=1e2a5a" alt="Status">
 </p>
 
@@ -61,7 +61,7 @@ An airline loyalty team wants to personalize offers, but its customer data is sc
 | One profile per traveller | 0 duplicate customers in gold, proven by tests | ✅ 106 rows = 106 people |
 | No silent data loss | bronze rows = silver + quarantine + removed duplicates | ✅ proven for all 4 tables |
 | Full tier history | any member's tier on any past date, from SCD2 | ✅ point-in-time query works |
-| Personal data protected | email masked for non-privileged groups | ⏳ |
+| Personal data protected | email masked for non-privileged groups | ✅ masked email and phone, EU-only rows |
 | Migration you can trust | legacy vs lakehouse: counts, sums and hashes match | ⏳ |
 | Repeatable deployment | whole pipeline deployed from Git with one command | ⏳ |
 
@@ -81,8 +81,8 @@ What each step built, why, and the interview questions it answers: [`docs/build-
 | 04 | Silver: types, deduplication, quality checks and quarantine | ✅ Done |
 | 05 | Silver: SCD2 member history with MERGE, plus the identity map | ✅ Done |
 | 06 | Gold: customer_360, loyalty KPIs, personalization features | ✅ Done |
-| 07 | Governance: grants, email masking, row filters | ⏳ Next |
-| 08 | Legacy warehouse migration and reconciliation | 🔜 Planned |
+| 07 | Governance: grants, email masking, row filters | ✅ Done |
+| 08 | Legacy warehouse migration and reconciliation | ⏳ Next |
 | 09 | Lakeflow Job, Asset Bundle, tests with pytest, CI | 🔜 Planned |
 | 10 | Results, demo video, write-up | 🔜 Planned |
 
@@ -186,6 +186,18 @@ Gold tables, built by [`notebooks/05_gold`](notebooks/05_gold.ipynb):
 | GOLD | 23 | 68,667.95 | 2,985.56 |
 | PLATINUM | 36 | 76,614.47 | 2,128.18 |
 
+Governance, applied by [`notebooks/06_governance`](notebooks/06_governance.ipynb) with Unity Catalog:
+
+| Control | Where | Effect |
+|---|---|---|
+| Column masks | `gold.customer_contacts.email`, `.phone` | `p***@example.com`, `+48 *** *** 171` unless the reader is in `pii_readers` |
+| Row filter | `gold.customer_contacts` | EU markets only (PL, DE, AT, CH, BE) unless the reader is in `loyalty_global_team`: 76 of 106 rows visible |
+| Grants | catalog, schema, table | `account users` get `USE CATALOG`, `USE SCHEMA` and `SELECT` on the published table only |
+| Comments and tags | gold tables and PII columns | `contains_pii`, `pii = email / phone`: searchable in Catalog Explorer |
+| Lineage | automatic | every gold table traces back through silver and bronze to the landing files |
+
+Pipeline tables stay unmasked because the identity map needs real emails. People read the governed, published table.
+
 Repo structure:
 
 ```
@@ -196,7 +208,8 @@ loyalty-customer-360-lakehouse/
 │   ├── 02_bronze_ingest.ipynb   # Auto Loader: landing files -> bronze Delta tables
 │   ├── 03_silver_clean.ipynb    # quality gate: type, check, quarantine, dedup, reconcile
 │   ├── 04_silver_scd2_identity.ipynb  # SCD2 member history (window + MERGE), identity map
-│   └── 05_gold.ipynb            # customer_360, KPIs, offer features
+│   ├── 05_gold.ipynb            # customer_360, KPIs, offer features
+│   └── 06_governance.ipynb      # masks, row filter, grants, tags, comments
 ├── docs/build-notes.md          # what each step built, the decisions, interview Q&A
 ├── assets/                      # README images
 └── README.md
